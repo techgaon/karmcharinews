@@ -71,7 +71,7 @@ function renderPublish(){
   $("#admBody").innerHTML = `${liveWarn}
   ${f.id?`<p class="note">✏️ Editing: <b>${esc(f.lang.hi.h||f.lang.en.h)}</b> <button class="btn sm ghost" id="newBtn">+ New instead</button></p>`:""}
   <h3>1 · Source</h3>
-  <div class="seg" id="modeSeg">${[["url","🔗 News URL"],["youtube","▶️ YouTube"],["text","📝 Raw text"],["file","📄 GO PDF / Image"]].map(([k,l])=>`<button data-m="${k}" class="${f.mode===k?"on":""}">${l}</button>`).join("")}</div>
+  <div class="seg" id="modeSeg">${[["cutting","📰 अख़बार कटिंग"],["url","🔗 News URL"],["youtube","▶️ YouTube"],["text","📝 Raw text"],["file","📄 GO PDF / Image"]].map(([k,l])=>`<button data-m="${k}" class="${f.mode===k?"on":""}">${l}</button>`).join("")}</div>
   <div id="srcBox"></div>
   <button class="btn saffron wide" id="genBtn">✨ Generate 100-Word Summary in 4 Languages</button>
   <p class="muted sm">${aiOn?`AI: Google Gemini (${esc(AI.model())})`:`⚠️ No AI key yet → offline mode (extracts 100 words from pasted text; translations to be filled by hand). Add a free Gemini key in ⚙️ Settings for full 4-language AI.`}</p>
@@ -111,7 +111,22 @@ function renderPublish(){
 }
 function renderSrcBox(){
   const f = form, box = $("#srcBox");
-  if(f.mode === "file"){
+  if(f.mode === "cutting"){
+    if(f.autoImg === undefined) f.autoImg = true; if(f.autoPub === undefined) f.autoPub = true;
+    box.innerHTML = `<label class="drop ${f.file?"has":""}">${f.file?`✅ ${esc(f.file.name)} (${Math.round(f.file.size/1024)} KB) — बदलने के लिए दबाएँ`:"📰 अख़बार की कटिंग की फ़ोटो डालें (कैमरा / गैलरी)"}<input type="file" id="fCut" accept="image/*" hidden></label>
+      <label class="lbl">कोई नोट (वैकल्पिक) — अख़बार का नाम, तारीख़, ज़िला</label><textarea class="inp" id="fIn" rows="2" placeholder="जैसे: अमर उजाला, बाराबंकी, 4 दिसंबर">${esc(f.input)}</textarea>
+      <label class="switch"><span>🎨 फ़ोटो न हो तो AI से संदर्भ-चित्र बनाएँ</span><input type="checkbox" id="fAutoImg" ${f.autoImg?"checked":""}></label>
+      <label class="switch"><span>🚀 ख़बर बनते ही सीधे छाप दें</span><input type="checkbox" id="fAutoPub" ${f.autoPub?"checked":""}></label>
+      <p class="muted sm">कटिंग की फ़ोटो ख़बर में नहीं लगेगी — AI उसे पढ़कर अपने शब्दों में 100 शब्द की ख़बर लिखेगा।</p>`;
+    $("#fAutoImg").onchange = e => { f.autoImg = e.target.checked; };
+    $("#fAutoPub").onchange = e => { f.autoPub = e.target.checked; };
+    $("#fCut").onchange = async e => {
+      const file = e.target.files[0]; if(!file) return;
+      const small = await compress(file);   // smaller upload to the AI
+      f.file = {name:file.name, size:Math.round(small.length*0.75), mime:"image/jpeg", b64: small.split(",")[1]};
+      f.isGO = false; f.type = "image"; syncForm(); renderPublish();
+    };
+  } else if(f.mode === "file"){
     box.innerHTML = `<label class="drop ${f.file?"has":""}" id="dropL">${f.file?`✅ ${esc(f.file.name)} (${Math.round(f.file.size/1024)} KB)`:"📄 Tap to upload GO — PDF or photo (max 15 MB)"}<input type="file" id="fFile" accept="application/pdf,image/*" hidden></label>
       <label class="lbl">Extra notes / text from the GO (optional)</label><textarea class="inp" id="fIn" rows="3" placeholder="GO number, date, key points…">${esc(f.input)}</textarea>`;
     $("#fFile").onchange = async e => {
@@ -164,6 +179,7 @@ async function generate(){
   if(f.mode === "url"){ if(!/^https?:\/\//.test(f.input) && !f.extra) return App.toast("Paste a news URL"); src.url = f.input; src.text = f.extra; if(!f.sourceUrl) f.sourceUrl = f.input; if(!f.source) f.source = guessOutlet(f.input); }
   if(f.mode === "youtube"){ if(!AI.ytId(f.input)) return App.toast("Paste a valid YouTube link"); src.youtube = "https://www.youtube.com/watch?v=" + AI.ytId(f.input); src.text = f.extra; f.type = "video"; f.youtube = f.input; if(!f.sourceUrl) f.sourceUrl = f.input; if(!f.source) f.source = "YouTube"; f.icon = "🎬"; }
   if(f.mode === "text"){ if(AI.wc(f.input) < 15) return App.toast("Paste at least a few lines of text"); src.text = f.input; }
+  if(f.mode === "cutting"){ if(!f.file) return App.toast("पहले कटिंग की फ़ोटो डालें"); src.file = f.file; src.text = "यह किसी हिंदी अख़बार की कटिंग की फ़ोटो है। फ़ोटो में छपी ख़बर ध्यान से पढ़ें और केवल उसी के आधार पर कार्ड बनाएँ। अपने शब्दों में लिखें। sourceName में अख़बार का नाम दें अगर दिखे।" + (f.input ? "\nसंपादक का नोट: " + f.input : ""); }
   if(f.mode === "file"){ if(!f.file && !f.input) return App.toast("Upload the GO file first"); if(f.file) src.file = f.file; src.text = f.input; }
   if(!AI.key() && !src.text){ App.toast("Offline mode needs pasted text — or add a Gemini key in Settings"); return; }
   const steps = ["📥 Reading source", "🧠 Understanding the story", "✍️ Writing Hindi + English", "🗣️ Writing Awadhi + Bhojpuri", "🔢 Fitting exactly 100 words"];
@@ -182,6 +198,16 @@ async function generate(){
     clearInterval(tick); rows.forEach(r=>{ r.className="done"; if(!r.textContent.endsWith("✓")) r.textContent += " ✓"; });
     App.toast(out._offline ? "Offline draft ready — please complete the translations" : "✨ 4-language summary ready — review & publish");
     const keep = prog.innerHTML; renderPublish(); $("#aiProg").innerHTML = keep;
+    if(f.mode === "cutting" && !out._offline){
+      f.type = "image"; if(!f.source) f.source = out.sourceName || "अख़बार कटिंग";
+      if(f.autoImg && !f.image){
+        $("#aiProg").insertAdjacentHTML("beforeend", '<div class="run">🎨 संदर्भ-चित्र बन रहा है…</div>');
+        const img = await AI.refImage(f.lang.en.h || f.lang.hi.h, f.vibhag);
+        if(img){ f.image = img; f.aiImage = true; } else App.toast("चित्र नहीं बन पाया — ख़बर अपने-आप बने डिज़ाइन के साथ छपेगी");
+        renderPublish(); $("#aiProg").innerHTML = keep + (img ? '<div class="done">🎨 संदर्भ-चित्र ✓</div>' : '');
+      }
+      if(f.autoPub){ await publish(); return; }
+    }
   }catch(e){
     clearInterval(tick); rows[k].className = ""; rows[k].textContent += " ✗";
     prog.insertAdjacentHTML("beforeend", `<div style="background:#fee2e2;color:#991b1b">AI error: ${esc(e.message)}</div>`);
@@ -204,7 +230,7 @@ async function publish(){
   const old = f.id && Store.news.find(n=>n.id===f.id);
   const n = {id: f.id || ("n" + Date.now().toString(36)), vibhag:f.vibhag, state:f.state, district:f.district, type:f.type,
     image: f.type==="image" ? f.image : "", youtube: f.type==="video" ? (f.youtube || f.sourceUrl) : "", icon:f.icon,
-    source: f.source || "Karmchari News", sourceUrl: f.sourceUrl, isGO:f.isGO, pinned:f.pinned, isDemo: !!(old && old.isDemo),
+    source: f.source || "Karmchari News", sourceUrl: f.sourceUrl, isGO:f.isGO, aiImage: !!(f.aiImage && f.type==="image" && f.image), pinned:f.pinned, isDemo: !!(old && old.isDemo),
     ts: old ? old.ts : new Date().toISOString(), lang};
   try{ await Store.saveNews(n); }catch(e){ return App.toast("Save failed: " + e.message); }
   App.toast(f.id ? "✅ Story updated" : "✅ Published — now at the top of the feed");
