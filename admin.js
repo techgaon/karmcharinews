@@ -256,7 +256,7 @@ function renderManage(){
     <p class="muted sm">${list.length} stories · ${off} switched OFF. 🟢/🔴 show or hide a story for readers · ✏️ edit · ⚡ pin as Breaking · 🗑 delete (tap twice).</p>
     ${list.map(n=>{ const tx = App.textOf(n,"hi"); return `<div class="list-item" data-id="${esc(n.id)}">
       <div class="li-t">${n.hidden?"🔴 ":""}${n.pinned?"⚡ ":""}${n.ai?"🤖 ":""}${n.isGO?"📄 ":""}${esc(tx.h)}<small>${esc(KN_vName(n.vibhag,"en",true))} · ${esc(n.district==="All"?n.state:n.district)} · ${esc(n.source||"")}${n.isDemo?" · DEMO":""} · ${new Date(n.ts).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"})}</small></div>
-      <div class="li-acts"><button class="btn sm ${n.hidden?"danger":"ghost"}" data-e="vis" title="${n.hidden?"OFF — hidden from readers":"ON — visible"}">${n.hidden?"🔴 OFF":"🟢 ON"}</button><button class="btn sm ghost" data-e="edit">✏️</button><button class="btn sm ${n.pinned?"saffron":"ghost"}" data-e="pin">⚡</button><button class="btn sm danger" data-e="del">🗑</button></div></div>`; }).join("")}`;
+      <div class="li-acts"><button class="btn sm ${n.hidden?"danger":"ghost"}" data-e="vis" title="${n.hidden?"OFF — hidden from readers":"ON — visible"}">${n.hidden?"🔴 OFF":"🟢 ON"}</button><button class="btn sm ${n.notified?"saffron":"ghost"}" data-e="bell" title="${n.notified?"सूचना भेजी जा चुकी":(n.notify?"सूचना कतार में — अगले 30 मिनट में जाएगी":"सबके फ़ोन पर सूचना भेजें")}">${n.notified?"🔔✓":(n.notify?"⏳":"🔔")}</button><button class="btn sm ghost" data-e="edit">✏️</button><button class="btn sm ${n.pinned?"saffron":"ghost"}" data-e="pin">⚡</button><button class="btn sm danger" data-e="del">🗑</button></div></div>`; }).join("")}`;
   $("#hideDemo").onchange = e => { (Store.live ? Store.saveCfgLive({hideDemo:e.target.checked}) : Promise.resolve(Store.setCfg({hideDemo:e.target.checked}))).then(renderManage); };
   $("#admBody").onclick = async e => {
     const b = e.target.closest("[data-e]"); if(!b) return;
@@ -264,6 +264,11 @@ function renderManage(){
     if(b.dataset.e === "vis"){
       if(Store.live && !Store.isAdminEmail()){ App.toast("Sign in with the admin Google account first"); return; }
       await Store.saveNews(Object.assign({}, n, {hidden: !n.hidden})); App.toast(n.hidden ? "🟢 Story is ON — visible to readers" : "🔴 Story is OFF — hidden from readers"); renderManage(); return;
+    }
+    if(b.dataset.e === "bell"){
+      if(n.notified || n.notify){ App.toast(n.notified ? "इस ख़बर की सूचना पहले ही जा चुकी है" : "सूचना कतार में है — अगले बॉट-रन (30 मिनट) में जाएगी"); return; }
+      if(Store.live && !Store.isAdminEmail()){ App.toast("Sign in with the admin Google account first"); return; }
+      await Store.saveNews(Object.assign({}, n, {notify: true, hidden: false})); App.toast("🔔 सूचना कतार में — 30 मिनट के अंदर सबके फ़ोन पर जाएगी"); renderManage(); return;
     }
     if(b.dataset.e === "edit"){ form = Object.assign(blank(), JSON.parse(JSON.stringify(n)), {mode:"text", input:""}); L4.forEach(([l])=>{ form.lang[l] = form.lang[l] || {h:"",s:""}; }); tab = "publish"; openPanel(); }
     if(b.dataset.e === "pin"){ await Store.saveNews(Object.assign({}, n, {pinned: !n.pinned})); App.toast(n.pinned ? "Unpinned" : "⚡ Pinned to top"); renderManage(); }
