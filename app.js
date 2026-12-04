@@ -1,6 +1,11 @@
 /* Karmchari News — main app (feed, swipe physics, drawer, auth UI, share) */
 (function(){
 /* Android app (Capacitor): route the Web Share API to the native share sheet so the photo card works in the app too */
+/* Native app: push notifications (FCM topic "news"); tapping opens that story */
+(function(){ try{ const C = window.Capacitor; if(!C || !C.isNativePlatform || !C.isNativePlatform() || !C.Plugins || !C.Plugins.FirebaseMessaging) return; const FM = C.Plugins.FirebaseMessaging;
+  FM.addListener("notificationActionPerformed", ev => { const id = ev && ev.notification && ev.notification.data && ev.notification.data.id; if(id){ location.hash = "#n=" + id; setTimeout(() => location.reload(), 50); } });
+  (async () => { try{ const p = await FM.requestPermissions(); if(p.receive !== "granted") return; try{ await FM.createChannel({id:"news", name:"ताज़ा ख़बरें", description:"कर्मचारी न्यूज़ की बड़ी ख़बरें", importance:4}); }catch(e){} await FM.subscribeToTopic({topic:"news"}); }catch(e){ console.warn("push", e); } })();
+}catch(e){} })();
 (function(){ const C = window.Capacitor; if(!C || !C.isNativePlatform || !C.isNativePlatform() || !C.Plugins || !C.Plugins.Share) return;
   const P = C.Plugins; navigator.canShare = () => true;
   navigator.share = async d => { d = d || {}; const text = [d.text, d.url].filter(Boolean).join("\n");
