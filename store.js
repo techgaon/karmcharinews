@@ -73,7 +73,8 @@ const Store = {
   },
   onNews(cb){ this._newsCbs.push(cb); if(this.news.length) cb(this.news); },
   _emitNews(list){
-    this.news = this._merge(list || (this.live ? this._liveList||[] : this._localNews()));
+    this.allNews = this._merge(list || (this.live ? this._liveList||[] : this._localNews()));
+    this.news = this.allNews.filter(n => !n.hidden);          // admin switched OFF → not shown to readers
     this._newsCbs.forEach(cb=>cb(this.news));
   },
   async saveNews(n){
