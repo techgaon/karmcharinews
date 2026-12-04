@@ -19,10 +19,9 @@ window.KN_CONFIG = {
 
   // In live mode, only these Google accounts may write news to Firestore
   // (also enforced in firestore.rules). Admin PIN unlocks the panel UI.
-  adminEmails: ["surajbhanpandey853@gmail.com"],
+  adminEmails: ["surajbhanpandey853@gmail.com", "techgaonai@gmail.com"],
 
-  // Admin ID 9129203268 + PIN 6247 — stored only as a SHA-256 hash of "ID:PIN".
-  adminHash: "c3871e6fb2d138e582b82ab72a19d47dc771d797b273d805e76e33596a9d358d",
+  // Admin = Google sign-in with one of adminEmails only (no ID/PIN).
 
   // AI summaries: Google Gemini (free tier key from aistudio.google.com).
   // The key is entered in Admin → Settings and kept only on the admin's device.
