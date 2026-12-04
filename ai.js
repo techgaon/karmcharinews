@@ -45,6 +45,22 @@ Return ONLY JSON: {"hi":{"h":"","s":""},"en":{"h":"","s":""},"aw":{"h":"","s":""
     return out;
   },
 
+  /* AI reference picture (Gemini image model) for stories that have no photo — no text, no real people. Returns a compressed JPEG data URL or "". */
+  async refImage(headline, vibhag){
+    const key = this.key(); if(!key) return "";
+    const model = (window.KN_LS.get("kn_admin_ai",{}).imageModel) || "gemini-2.5-flash-image";
+    const scene = ({panchayat:"an Indian village panchayat office (gram panchayat bhawan) and rural street", shiksha:"an Indian government primary school classroom", revenue:"an Indian tehsil revenue office with land records files", police:"an Indian police station exterior", health:"an Indian primary health centre", finance:"Indian government office desk with salary and pension files and rupee notes"})[vibhag] || "an Indian government office";
+    const prompt = "Create a realistic, neutral editorial news illustration (16:9, landscape) for a Hindi news app story: \"" + headline + "\". Setting: " + scene + ". No text, no letters, no logos, no watermark, no recognisable real person, no politicians, no flags of parties. Natural daylight, documentary photo style.";
+    try{
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(key),
+        {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({contents:[{parts:[{text:prompt}]}], generationConfig:{responseModalities:["IMAGE","TEXT"]}})});
+      const j = await r.json(); if(!r.ok) throw new Error((j.error && j.error.message) || ("HTTP " + r.status));
+      const p = (j.candidates?.[0]?.content?.parts || []).find(x => x.inlineData || x.inline_data); if(!p) return "";
+      const d = p.inlineData || p.inline_data, src = "data:" + (d.mimeType || d.mime_type || "image/png") + ";base64," + d.data;
+      return await new Promise(res => { const im = new Image(); im.onload = () => { let W = Math.min(960, im.width), H = Math.round(im.height * W / im.width); const c = document.createElement("canvas"); c.width = W; c.height = H; c.getContext("2d").drawImage(im, 0, 0, W, H); let q = .8, u = c.toDataURL("image/jpeg", q); while(u.length > 260000 && q > .4){ q -= .08; u = c.toDataURL("image/jpeg", q); } res(u); }; im.onerror = () => res(""); im.src = src; });
+    }catch(e){ console.warn("refImage", e); return ""; }
+  },
+
   /* Offline: extractive 100-word summary + rule-based Hindi→Awadhi/Bhojpuri.
      Good for testing the flow; use a Gemini key for real translations. */
   offline(text){
