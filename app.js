@@ -1,5 +1,13 @@
 /* Karmchari News — main app (feed, swipe physics, drawer, auth UI, share) */
 (function(){
+/* Android app (Capacitor): route the Web Share API to the native share sheet so the photo card works in the app too */
+(function(){ const C = window.Capacitor; if(!C || !C.isNativePlatform || !C.isNativePlatform() || !C.Plugins || !C.Plugins.Share) return;
+  const P = C.Plugins; navigator.canShare = () => true;
+  navigator.share = async d => { d = d || {}; const text = [d.text, d.url].filter(Boolean).join("\n");
+    if(d.files && d.files.length && P.Filesystem){ const f = d.files[0]; const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
+      const out = await P.Filesystem.writeFile({path: "kn-share.jpg", data: b64, directory: "CACHE"}); return P.Share.share({text, files: [out.uri], dialogTitle: "शेयर करें"}); }
+    return P.Share.share({text: d.text || "", url: d.url, dialogTitle: "शेयर करें"}); };
+})();
 const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const LANGS = ["hi","en","aw","bh"];
