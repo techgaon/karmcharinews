@@ -398,6 +398,29 @@ const ICON = { panchayat: "🏛️", shiksha: "📚", revenue: "📜", police: "
 
 /* ---------------- main ---------------- */
 const T0 = Date.now();
+// Push notifications (FCM topic "news"): admin-requested cards (notify:true) always; auto cards at most one per 3 h, 7am–10pm IST.
+async function sendPush(recent){
+  const { getMessaging } = await import("firebase-admin/messaging");
+  const { getFirestore } = await import("firebase-admin/firestore");
+  const fdb = getFirestore(), m = getMessaging();
+  const send = async n => {
+    const hi = (n.lang && n.lang.hi) || {};
+    const img = n.image && /^https?:/.test(n.image) ? { imageUrl: n.image } : {};
+    await m.send({ topic: "news", notification: { title: (hi.h || "कर्मचारी न्यूज़").slice(0, 110), body: (hi.s || "").slice(0, 170) }, data: { id: String(n.id) },
+      android: { priority: "high", notification: { channelId: "news", ...img } } });
+    await fdb.collection("knNews").doc(n.id).set({ notified: new Date().toISOString() }, { merge: true });
+    log("🔔 push sent:", hi.h);
+  };
+  const q = await fdb.collection("knNews").where("notify", "==", true).limit(10).get();
+  for (const d of q.docs) if (!d.data().notified && !d.data().hidden) await send({ id: d.id, ...d.data() });
+  const h = (new Date().getUTCHours() + 5.5) % 24; if (h < 7 || h >= 22) return;
+  const st = (await fdb.collection("knConfig").doc("push").get()).data() || {};
+  if (st.last && Date.now() - Date.parse(st.last) < 3 * 3600e3) return;
+  const pick = recent.find(n => n.auto && !n.notified && !n.hidden && Date.now() - Date.parse(n.ts) < 6 * 3600e3);
+  if (!pick) return;
+  await send(pick); await fdb.collection("knConfig").doc("push").set({ last: new Date().toISOString() }, { merge: true });
+}
+
 async function main() {
   const db = await openDb();
   const app = (await db.get("knConfig", "app")) || {};
@@ -521,6 +544,7 @@ async function main() {
   // 4b. housekeeping: remove auto stories older than N days
   const old = await db.autoOlderThan(new Date(Date.now() - CFG.keepDays * 864e5).toISOString());
   for (const id of old) await db.del("knNews", id);
+  if (!MOCK && !DRY) { try { await sendPush(recent); } catch (e) { log("push FAIL", e.message); } }
   log(`done: published ${published}, skipped ${skipped}, cleaned ${old.length}`);
   for(const queued of backlog){if(Date.parse(queued.date||queued.ts)<maxAge)await db.del('knScanQueue',queued.id);}
   fs.writeFileSync('scan-report/result.json',JSON.stringify({published,repairedTags:repaired,skipped,candidates:picked.length,quotaLimited:quotaFails>=2,queuedSample:backlog.length,limit:MAX},null,2));
