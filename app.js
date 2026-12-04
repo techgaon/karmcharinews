@@ -126,7 +126,7 @@ function mediaHTML(n){
   const cl = cardLangOf(n), v = KN_vibhag(n.vibhag);
   const badge = `<span class="b cat" style="--c1:${v.c1};--c2:${v.c2}"><i>${VICON[n.vibhag]||"📰"}</i>${esc(KN_vName(n.vibhag, cl, true))}</span>`;
   return `<div class="media">${inner}<div class="shade"></div>
-    <div class="badges">${n.pinned?`<span class="b pin">⚡ ${t("pinned")}</span>`:""}${badge}</div>
+    <div class="badges">${n.aiImage?`<span class="b">🎨 AI चित्र</span>`:""}${n.pinned?`<span class="b pin">⚡ ${t("pinned")}</span>`:""}${badge}</div>
     ${n.isDemo?`<span class="b demo">${t("demo")}</span>`:""}
     ${n.type==="video"?`<button class="play" data-act="video" aria-label="Play">▶</button>`:""}
   </div>`;
@@ -420,7 +420,7 @@ async function makeShareImage(n){
   try{ await document.fonts.ready; await Promise.all([document.fonts.load('800 50px "Noto Sans Devanagari"'), document.fonts.load('400 36px "Noto Sans Devanagari"'), document.fonts.load('800 30px "Inter"')]); }catch(e){}
   const yt = AI.ytId(n.youtube || (n.type==="video" ? n.sourceUrl : ""));
   const raw = n.image || (yt ? `https://i.ytimg.com/vi/${yt}/mqdefault.jpg` : "");
-  const [photo, logo] = await Promise.all([raw ? loadImg(proxied(raw, W, PH), true) : null, loadImg("./icon-192.png", false)]);
+  const [photo, logo] = await Promise.all([raw ? (raw.startsWith("data:") ? loadImg(raw, false) : loadImg(proxied(raw, W, PH), true)) : null, loadImg("./icon-192.png", false)]);
   // measure text first
   const m = document.createElement("canvas").getContext("2d");
   m.font = `800 50px ${dev}`; const hl = wrapLines(m, tx.h, W - PAD*2, 3);
