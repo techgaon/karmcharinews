@@ -1,5 +1,5 @@
 /* Karmchari News — Admin Control Center
-   Unlock: Admin ID 9129203268 + PIN 6247 (checked against a SHA-256 hash in config.js). */
+   Unlock: Google sign-in with an admin email from config.js (adminEmails). No ID/PIN. */
 (function(){
 const $ = (s, r=document) => r.querySelector(s);
 const esc = s => App.esc(s);
@@ -23,39 +23,28 @@ async function sha256(s){
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 }
-const unlocked = () => sessionStorage.getItem("kn_admin") === "1";
+const unlocked = () => Store.isAdminEmail();
 
-/* ---------------- login ---------------- */
+/* ---------------- login: admin Google accounts only ---------------- */
 function openLogin(){
+  if(unlocked()){ openPanel(); return; }
+  const u = Store.user, admins = (KN_CONFIG.adminEmails || []).join(" / ");
   App.openModal(`<h3>🔒 Admin Login</h3>
-    <p class="muted sm">Karmchari News Control Center</p>
-    <label class="lbl">Admin Mobile / Login ID</label>
-    <input class="inp" id="aId" inputmode="numeric" maxlength="10" placeholder="10-digit mobile" autocomplete="username">
-    <label class="lbl">Secret Admin PIN</label>
-    <div class="pinpad">${[0,1,2,3].map(i=>`<input class="inp pinbox" data-p="${i}" inputmode="numeric" maxlength="1" type="password" autocomplete="off">`).join("")}</div>
+    <p class="muted sm">Karmchari News Control Center — only these Google accounts can open it:<br><b>${esc(admins)}</b></p>
+    ${u ? `<p class="note">Signed in as <b>${esc(u.email || u.name)}</b> — this account is not an admin.</p>` : ""}
     <p class="muted sm" id="aErr" style="color:#b91c1c"></p>
-    <button class="btn primary wide" id="aGo">Unlock Admin Dashboard</button>
+    <button class="btn primary wide" id="aGo">🔐 Sign in with Google</button>
+    ${u ? `<button class="btn ghost wide" id="aOut">Sign out ${esc(u.email || "")}</button>` : ""}
     <button class="btn ghost wide" data-close>Cancel</button>`);
-  const pins = [...document.querySelectorAll(".pinbox")];
-  pins.forEach((p,i)=>{
-    p.addEventListener("input", ()=>{ p.value = p.value.replace(/\D/g,""); if(p.value && pins[i+1]) pins[i+1].focus(); if(i===3 && p.value) tryLogin(); });
-    p.addEventListener("keydown", e=>{ if(e.key==="Backspace" && !p.value && pins[i-1]) pins[i-1].focus(); });
-  });
-  $("#aId").addEventListener("input", e=>{ e.target.value = e.target.value.replace(/\D/g,""); if(e.target.value.length===10) pins[0].focus(); });
   $("#aGo").onclick = tryLogin;
-  setTimeout(()=>$("#aId").focus(), 250);
+  const o = $("#aOut"); if(o) o.onclick = async () => { await Store.signOut(); App.closeModal(); setTimeout(openLogin, 230); };
 }
 async function tryLogin(){
-  const err = $("#aErr");
-  if(Date.now() < lockUntil){ err.textContent = "Too many attempts. Wait " + Math.ceil((lockUntil-Date.now())/1000) + " s."; return; }
-  const id = $("#aId").value.trim(), pin = [...document.querySelectorAll(".pinbox")].map(p=>p.value).join("");
-  if(id.length !== 10 || pin.length !== 4){ err.textContent = "Enter the 10-digit ID and 4-digit PIN."; return; }
-  if(await sha256(id+":"+pin) === KN_CONFIG.adminHash){
-    sessionStorage.setItem("kn_admin","1"); fails = 0; App.closeModal(); setTimeout(openPanel, 230);
-  } else {
-    fails++; if(fails >= 5){ lockUntil = Date.now() + 60000; fails = 0; }
-    err.textContent = "Wrong ID or PIN."; document.querySelectorAll(".pinbox").forEach(p=>p.value=""); document.querySelector(".pinbox").focus();
-  }
+  const err = $("#aErr"); err.textContent = "";
+  try{ await Store.signInGoogle(undefined, undefined, true); }catch(e){ err.textContent = e.message || "Sign-in failed"; return; }
+  for(let i = 0; i < 20 && !Store.user; i++) await new Promise(r=>setTimeout(r, 150));
+  if(unlocked()){ App.closeModal(); setTimeout(openPanel, 230); }
+  else { err.textContent = "❌ " + ((Store.user && Store.user.email) || "This account") + " is not an admin account."; }
 }
 
 /* ---------------- panel ---------------- */
@@ -69,7 +58,7 @@ function openPanel(){
     </div>
     <div class="adm-body" id="admBody"></div></div>`, "full");
   $("#admTabs").onclick = e => { const b = e.target.closest("[data-at]"); if(!b) return; tab = b.dataset.at; document.querySelectorAll("#admTabs button").forEach(x=>x.classList.toggle("on", x===b)); renderTab(); };
-  $("#admLogout").onclick = () => { sessionStorage.removeItem("kn_admin"); App.closeModal(); App.toast("Admin locked"); };
+  $("#admLogout").onclick = async () => { sessionStorage.removeItem("kn_admin"); await Store.signOut(); App.closeModal(); App.toast("Admin locked"); };
   renderTab();
 }
 function renderTab(){ ({publish:renderPublish, manage:renderManage, rss:renderRss, settings:renderSettings, stats:renderStats})[tab](); }
@@ -236,16 +225,20 @@ function compress(file){
 
 /* ---------- Manage ---------- */
 function renderManage(){
-  const list = Store.news;
+  const list = Store.allNews || Store.news, off = list.filter(n=>n.hidden).length;
   $("#admBody").innerHTML = `<label class="switch"><span>Hide the 10 DEMO cards from the feed</span><input type="checkbox" id="hideDemo" ${Store.cfg.hideDemo?"checked":""}></label>
-    <p class="muted sm">${list.length} stories in feed. ✏️ edit · ⚡ pin as Breaking · 🗑 delete (tap twice).</p>
+    <p class="muted sm">${list.length} stories · ${off} switched OFF. 🟢/🔴 show or hide a story for readers · ✏️ edit · ⚡ pin as Breaking · 🗑 delete (tap twice).</p>
     ${list.map(n=>{ const tx = App.textOf(n,"hi"); return `<div class="list-item" data-id="${esc(n.id)}">
-      <div class="li-t">${n.pinned?"⚡ ":""}${n.ai?"🤖 ":""}${n.isGO?"📄 ":""}${esc(tx.h)}<small>${esc(KN_vName(n.vibhag,"en",true))} · ${esc(n.district==="All"?n.state:n.district)} · ${esc(n.source||"")}${n.isDemo?" · DEMO":""} · ${new Date(n.ts).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"})}</small></div>
-      <div class="li-acts"><button class="btn sm ghost" data-e="edit">✏️</button><button class="btn sm ${n.pinned?"saffron":"ghost"}" data-e="pin">⚡</button><button class="btn sm danger" data-e="del">🗑</button></div></div>`; }).join("")}`;
+      <div class="li-t">${n.hidden?"🔴 ":""}${n.pinned?"⚡ ":""}${n.ai?"🤖 ":""}${n.isGO?"📄 ":""}${esc(tx.h)}<small>${esc(KN_vName(n.vibhag,"en",true))} · ${esc(n.district==="All"?n.state:n.district)} · ${esc(n.source||"")}${n.isDemo?" · DEMO":""} · ${new Date(n.ts).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"})}</small></div>
+      <div class="li-acts"><button class="btn sm ${n.hidden?"danger":"ghost"}" data-e="vis" title="${n.hidden?"OFF — hidden from readers":"ON — visible"}">${n.hidden?"🔴 OFF":"🟢 ON"}</button><button class="btn sm ghost" data-e="edit">✏️</button><button class="btn sm ${n.pinned?"saffron":"ghost"}" data-e="pin">⚡</button><button class="btn sm danger" data-e="del">🗑</button></div></div>`; }).join("")}`;
   $("#hideDemo").onchange = e => { (Store.live ? Store.saveCfgLive({hideDemo:e.target.checked}) : Promise.resolve(Store.setCfg({hideDemo:e.target.checked}))).then(renderManage); };
   $("#admBody").onclick = async e => {
     const b = e.target.closest("[data-e]"); if(!b) return;
-    const id = b.closest("[data-id]").dataset.id, n = Store.news.find(x=>x.id===id); if(!n) return;
+    const id = b.closest("[data-id]").dataset.id, n = (Store.allNews || Store.news).find(x=>x.id===id); if(!n) return;
+    if(b.dataset.e === "vis"){
+      if(Store.live && !Store.isAdminEmail()){ App.toast("Sign in with the admin Google account first"); return; }
+      await Store.saveNews(Object.assign({}, n, {hidden: !n.hidden})); App.toast(n.hidden ? "🟢 Story is ON — visible to readers" : "🔴 Story is OFF — hidden from readers"); renderManage(); return;
+    }
     if(b.dataset.e === "edit"){ form = Object.assign(blank(), JSON.parse(JSON.stringify(n)), {mode:"text", input:""}); L4.forEach(([l])=>{ form.lang[l] = form.lang[l] || {h:"",s:""}; }); tab = "publish"; openPanel(); }
     if(b.dataset.e === "pin"){ await Store.saveNews(Object.assign({}, n, {pinned: !n.pinned})); App.toast(n.pinned ? "Unpinned" : "⚡ Pinned to top"); renderManage(); }
     if(b.dataset.e === "del"){
