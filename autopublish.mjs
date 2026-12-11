@@ -545,6 +545,8 @@ async function main() {
   const old = await db.autoOlderThan(new Date(Date.now() - CFG.keepDays * 864e5).toISOString());
   for (const id of old) await db.del("knNews", id);
   if (!MOCK && !DRY) { try { await sendPush(recent); } catch (e) { log("push FAIL", e.message); } }
+  // backup feed for the app (used when Firestore is slow / over quota): newest 40 visible stories
+  try { const top = (await db.recent("knNews", 60)).filter(n => !n.hidden).slice(0, 40); if (top.length) fs.writeFileSync("latest.json", JSON.stringify({ updated: new Date().toISOString(), news: top })); } catch (e) { log("latest.json FAIL", e.message); }
   log(`done: published ${published}, skipped ${skipped}, cleaned ${old.length}`);
   for(const queued of backlog){if(Date.parse(queued.date||queued.ts)<maxAge)await db.del('knScanQueue',queued.id);}
   fs.writeFileSync('scan-report/result.json',JSON.stringify({published,repairedTags:repaired,skipped,candidates:picked.length,quotaLimited:quotaFails>=2,queuedSample:backlog.length,limit:MAX},null,2));
