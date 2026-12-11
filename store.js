@@ -17,11 +17,13 @@ const Store = {
     this.cfg = Object.assign(this.cfg, LS.get("kn_cfg", {}));
     if(LIVE){
       // 1) show last-seen stories instantly, 2) fetch fresh list over REST while the Firebase SDK loads
-      const cache = LS.get("kn_cache", []);
+      const fresh = n => n && n.ts && Date.now() - Date.parse(n.ts) < 30*864e5;
+      const cache = Date.now() - LS.get("kn_cache_t", 0) < 864e5 ? LS.get("kn_cache", []).filter(fresh) : [];
+      setTimeout(() => { if(!this._snapDone && !this._restOk) this._fallback(); }, 6000);
       if(cache.length){ this._liveList = cache; this._emitNews(cache); }
       if(!(cache.length && Date.now() - LS.get("kn_cache_t", 0) < 5*60e3)) this._restFirst();   // fresh cache → skip the extra REST read
       try { await this._initFirebase(); this.countVisit(); return; }
-      catch(e){ console.error("Firebase failed, falling back to preview", e); this.live = false; }
+      catch(e){ console.error("Firebase failed, using snapshot", e); this._fallback(); return; }
     }
     this.user = LS.get("kn_user", null);
     this._emitUser();
@@ -45,6 +47,15 @@ const Store = {
     }catch(e){ console.warn("more", e); }
     this._moreBusy = false;
   },
+  /* backup list (latest.json, written by the bot) when Firestore is slow, over quota or blocked */
+  async _fallback(){
+    try{
+      const j = await fetch("./latest.json?t=" + Date.now(), {cache:"no-store"}).then(r => r.ok ? r.json() : null);
+      const list = (j && j.news || []).filter(n => Date.now() - Date.parse(n.ts) < 30*864e5);
+      if(!list.length || this._snapDone || this._restOk) return;
+      this._liveList = list; this._emitNews(list); this._markLoaded();
+    }catch(e){}
+  },
   _markLoaded(){ if(!this.loaded){ this.loaded = true; document.dispatchEvent(new Event("kn-loaded")); } },
   async _restFirst(){
     try{
@@ -56,7 +67,8 @@ const Store = {
         : "arrayValue" in x ? (x.arrayValue.values || []).map(val) : null;
       const list = (j.documents || []).map(d => Object.assign({id: d.name.split("/").pop()}, val({mapValue: d})));
       if(this._snapDone) return;
-      this._liveList = list; this._saveCache(list); this._emitNews(list); this._markLoaded();
+      if(!list.length) return;
+      this._restOk = true; this._liveList = list; this._saveCache(list); this._emitNews(list); this._markLoaded();
     }catch(e){}
   },
 
@@ -64,7 +76,7 @@ const Store = {
   _localNews(){ return LS.get("kn_news", []); },
   _merge(list){
     // demo cards: hidden by admin switch, or automatically once the live feed has real stories
-    const seed = (this.cfg.hideDemo || (this.live && (list.length >= 3 || !this.loaded))) ? [] : (window.KN_SEED||[]);
+    const seed = (this.cfg.hideDemo || LIVE) ? [] : (window.KN_SEED||[]);
     const over = LS.get("kn_seed_over", {});          // admin edits/deletes of demo cards (preview)
     const seeds = seed.filter(s=>!(over[s.id]&&over[s.id].deleted)).map(s=> over[s.id]? Object.assign({}, s, over[s.id]) : s);
     const all = list.concat(seeds.filter(s=>!list.find(n=>n.id===s.id)));
@@ -120,7 +132,7 @@ const Store = {
   },
   async setPrefs(p){
     const cur = Object.assign(this.prefs(), p);
-    if(!this.user){ LS.set("kn_guest", {newsLang:cur.newsLang, uiLang:cur.uiLang}); return; }
+    if(!this.user){ LS.set("kn_guest", cur); return; }
     LS.set("kn_u_"+this.user.uid, cur);
     if(this.live){ try{ await this._db.collection("knUsers").doc(this.user.uid).set(cur, {merge:true}); }catch(e){ console.warn(e); } }
   },
