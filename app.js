@@ -497,20 +497,43 @@ async function shareFallback(n){
 function copy(s){ (navigator.clipboard ? navigator.clipboard.writeText(s) : Promise.reject()).then(()=>toast(t("copied")), ()=>{ const i = $("#shareLink"); if(i){ i.select(); document.execCommand("copy"); toast(t("copied")); } }); }
 function openSource(n){
   if(n.type === "video") return openVideo(n);
-  if(n.sourceUrl) window.open(n.sourceUrl, "_blank", "noopener");
+  if(n.sourceUrl) extOpen(n.sourceUrl);
 }
 function openVideo(n){
   const yt = AI.ytId(n.youtube || n.sourceUrl);
-  if(!yt){ if(n.sourceUrl) window.open(n.sourceUrl, "_blank", "noopener"); return; }
+  if(!yt){ if(n.sourceUrl) extOpen(n.sourceUrl); return; }
   openModal(`<div class="vid"><iframe src="https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
     <div class="row"><a class="btn ghost" href="https://youtu.be/${yt}" target="_blank" rel="noopener">YouTube ↗</a><button class="btn primary" data-close>${t("close")}</button></div>`, "wide");
 }
 async function toggleBookmark(n){
-  if(!Store.user){ toast(t("login_needed")); openLogin(); return; }
   const p = Store.prefs(); const has = p.bookmarks.includes(n.id);
   const bookmarks = has ? p.bookmarks.filter(x=>x!==n.id) : [n.id].concat(p.bookmarks);
   await Store.setPrefs({bookmarks}); toast(has ? t("removed") : t("saved"));
   if(S.tab === "bm") refresh(true); else renderFeed();
+}
+
+/* external links: inside the Android app hand them to the phone's browser */
+function isNative(){ return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }
+function extOpen(u){ if(isNative()) location.href = u; else window.open(u, "_blank", "noopener"); }
+document.addEventListener("click", e => { if(!isNative()) return; const a = e.target.closest("a[target=_blank]"); if(a && /^https?:/.test(a.href)){ e.preventDefault(); extOpen(a.href); } }, true);
+function openAbout(){
+  const en = S.uiLang === "en", L = Store.news || [], newest = L.reduce((m, n) => Math.max(m, KN_time(n) || 0), 0);
+  openModal(en ? `<h3>ℹ️ About Karmchari News</h3>
+    <p>Short 100-word news for government employees, panchayats and pensioners in Hindi, English, Awadhi and Bhojpuri. New stories are added every 30 minutes.${newest ? ` Latest update: <b>${new Date(newest).toLocaleString("en-IN")}</b>.` : ""}</p>
+    <p><b>Publisher:</b> TechGaon AI Services, Haidargarh, Barabanki, Uttar Pradesh, India</p>
+    <p><b>Contact / corrections:</b> <a href="mailto:techgaonai@gmail.com">techgaonai@gmail.com</a><br><b>Website:</b> <a href="https://techgaon.in/karmcharinews/" target="_blank">techgaon.in/karmcharinews</a></p>
+    <p><b>Sources:</b> every story shows the original publisher's name with a "Read Full Article" link. Official information: <a href="https://up.gov.in" target="_blank">up.gov.in</a>, <a href="https://shasanadesh.up.gov.in" target="_blank">shasanadesh.up.gov.in</a>, <a href="https://panchayatiraj.up.nic.in" target="_blank">panchayatiraj.up.nic.in</a>, <a href="https://www.india.gov.in" target="_blank">india.gov.in</a></p>
+    <p class="muted">Not a government app. Karmchari News is independent and not affiliated with any government or department.</p>
+    <p><a href="https://techgaon.in/karmcharinews/privacy.html" target="_blank">Privacy Policy</a></p>
+    <button class="btn primary wide" data-close>Close</button>`
+  : `<h3>ℹ️ कर्मचारी न्यूज़ के बारे में</h3>
+    <p>सरकारी कर्मचारियों, पंचायत और पेंशनर्स की ख़बरें 100 शब्दों में – हिंदी, English, अवधी और भोजपुरी में। हर 30 मिनट में नई ख़बरें जुड़ती हैं।${newest ? ` आख़िरी अपडेट: <b>${new Date(newest).toLocaleString("hi-IN")}</b>।` : ""}</p>
+    <p><b>प्रकाशक:</b> TechGaon AI Services, हैदरगढ़, बाराबंकी, उत्तर प्रदेश</p>
+    <p><b>संपर्क / सुधार के लिए:</b> <a href="mailto:techgaonai@gmail.com">techgaonai@gmail.com</a><br><b>वेबसाइट:</b> <a href="https://techgaon.in/karmcharinews/" target="_blank">techgaon.in/karmcharinews</a></p>
+    <p><b>ख़बरों के स्रोत:</b> हर ख़बर के नीचे मूल प्रकाशक का नाम और "पूरा लेख पढ़ें" लिंक है। आधिकारिक जानकारी: <a href="https://up.gov.in" target="_blank">up.gov.in</a>, <a href="https://shasanadesh.up.gov.in" target="_blank">shasanadesh.up.gov.in</a>, <a href="https://panchayatiraj.up.nic.in" target="_blank">panchayatiraj.up.nic.in</a>, <a href="https://www.india.gov.in" target="_blank">india.gov.in</a></p>
+    <p class="muted">यह सरकारी ऐप नहीं है। कर्मचारी न्यूज़ एक स्वतंत्र समाचार ऐप है, किसी सरकार या विभाग से इसका कोई संबंध नहीं है।</p>
+    <p><a href="https://techgaon.in/karmcharinews/privacy.html" target="_blank">प्राइवेसी पॉलिसी</a></p>
+    <button class="btn primary wide" data-close>बंद करें</button>`);
 }
 
 /* ---------------- login ---------------- */
@@ -540,7 +563,7 @@ function renderChrome(){
     KN_LANGS.map(l=>`<button data-nl="${l.k}" class="${S.newsLang===l.k?"on":""}"><span>${l.label}</span>${S.newsLang===l.k?"✓":""}</button>`).join("") +
     `<div class="mm-h">🌐 ${t("ui_lang")}</div>` +
     KN_LANGS.map(l=>`<button data-ui="${l.k}" class="${S.uiLang===l.k?"on":""}"><span>${l.label}</span>${S.uiLang===l.k?"✓":""}</button>`).join("") +
-    `<div class="mm-sep"></div><button data-mm="tour"><span>🎓 ${S.uiLang==="en"?"App tour":"ऐप टूर"}</span></button><button data-mm="admin"><span>🔒 ${t("admin_login")}</span></button>`;
+    `<div class="mm-sep"></div><button data-mm="tour"><span>🎓 ${S.uiLang==="en"?"App tour":"ऐप टूर"}</span></button><button data-mm="about"><span>ℹ️ ${S.uiLang==="en"?"About & Contact":"हमारे बारे में / संपर्क"}</span></button>${(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform())?"":`<button data-mm="admin"><span>🔒 ${t("admin_login")}</span></button>`}`;
   renderDrawer();
 }
 function activeFilterLabel(){
@@ -554,7 +577,8 @@ function renderDrawer(){
   const u = Store.user;
   $("#profileBox").innerHTML = u
     ? `<div class="prof"><div class="av">${u.photo?`<img src="${esc(u.photo)}" alt="">`:esc((u.name||"?")[0])}</div><div class="pi"><b>${esc(u.name)}</b><small>${esc(u.email)}${u.simulated?" · preview":""}</small></div><button class="btn ghost sm" id="btnOut">${t("sign_out")}</button></div>`
-    : `<div class="prof guest"><div class="av">👤</div><div class="pi"><b>${t("guest")}</b><small>${t("guest_note")}</small></div></div><button class="btn gbtn wide" id="btnIn">${ICON.g}<span>${t("sign_in_google")}</span></button>`;
+    : `<button class="btn ghost wide" id="btnAbout">ℹ️ ${S.uiLang==="en"?"About & Contact":"हमारे बारे में / संपर्क"}</button>`;
+  const ba = $("#btnAbout"); if(ba) ba.onclick = () => { closeDrawer(); openAbout(); };
   const bi = $("#btnIn"), bo = $("#btnOut");
   if(bi) bi.onclick = openLogin; if(bo) bo.onclick = () => Store.signOut();
 
@@ -600,6 +624,7 @@ function bindStatic(){
     if(b.dataset.nl){ S.newsLang = b.dataset.nl; S.cardLang = {}; Store.setPrefs({newsLang:S.newsLang}); }
     else if(b.dataset.ui){ S.uiLang = b.dataset.ui; window.KN_UILANG = S.uiLang; Store.setPrefs({uiLang:S.uiLang}); }
     else if(b.dataset.mm === "tour"){ mm.hidden = true; window.KNTour && KNTour.start(); return; }
+    else if(b.dataset.mm === "about"){ mm.hidden = true; openAbout(); return; }
     else if(b.dataset.mm === "admin"){ mm.hidden = true; window.Admin && Admin.open(); return; }
     mm.hidden = true; S.lastShown = null; renderChrome(); renderFeed();
   };
@@ -607,7 +632,6 @@ function bindStatic(){
     const b = e.target.closest("button"); if(!b) return;
     if(b.dataset.tab !== undefined){
       const k = b.dataset.tab;
-      if((k==="my"||k==="bm") && !Store.user){ toast(t("login_needed")); openLogin(); return; }
       S.tab = k; S.idx = 0; refresh(false); renderChrome(); closeDrawer(); return;
     }
     if(b.dataset.v !== undefined){ S.f.vibhag = b.dataset.v || null; afterFilter(); }
@@ -618,7 +642,6 @@ function bindStatic(){
   });
   $("#distSearch").addEventListener("input", renderDistricts);
   $("#btnSaveFeed").onclick = async () => {
-    if(!Store.user){ toast(t("login_needed")); openLogin(); return; }
     await Store.setPrefs({myFeed: Object.assign({}, S.f)}); toast(t("feed_saved"));
     S.tab = "my"; S.idx = 0; refresh(false); renderChrome(); closeDrawer();
   };
