@@ -54,14 +54,87 @@ function openPanel(){
     <div class="adm-top"><span style="font-size:20px">🛡️</span><b>Karmchari News — Admin</b>
       <button class="btn sm ghost" id="admLogout">Lock</button><button class="ic" data-close style="color:#fff">✕</button></div>
     <div class="adm-tabs" id="admTabs">
-      ${[["stats","📊 Visitors"],["rss","🤖 AI Auto"],["manage","🗂️ Manage"],["publish","✨ Manual"],["settings","⚙️ Settings"]].map(([k,l])=>`<button data-at="${k}" class="${tab===k?"on":""}">${l}</button>`).join("")}
+      ${[["stats","📊 Visitors"],["rss","🤖 AI Auto"],["manage","🗂️ Manage"],["publish","✨ Manual"],["ads","📢 विज्ञापन"],["settings","⚙️ Settings"]].map(([k,l])=>`<button data-at="${k}" class="${tab===k?"on":""}">${l}</button>`).join("")}
     </div>
     <div class="adm-body" id="admBody"></div></div>`, "full");
   $("#admTabs").onclick = e => { const b = e.target.closest("[data-at]"); if(!b) return; tab = b.dataset.at; document.querySelectorAll("#admTabs button").forEach(x=>x.classList.toggle("on", x===b)); renderTab(); };
   $("#admLogout").onclick = async () => { sessionStorage.removeItem("kn_admin"); await Store.signOut(); App.closeModal(); App.toast("Admin locked"); };
   renderTab();
 }
-function renderTab(){ ({publish:renderPublish, manage:renderManage, rss:renderRss, settings:renderSettings, stats:renderStats})[tab](); }
+function renderTab(){ ({publish:renderPublish, manage:renderManage, rss:renderRss, settings:renderSettings, stats:renderStats, ads:renderAds})[tab](); }
+
+/* ---------- 📢 Own-app promos (cards shown in the feed after every N stories) ---------- */
+const PLAY = id => "https://play.google.com/store/apps/details?id=" + id;
+const AD_PRESETS = [
+  {title:"Panchayat AI — पंचायत का AI सहायक", text:"पत्र, नोटिस, GO खोज और AI से जवाब — पंचायत का हर काम आसान।", url:PLAY("in.techgaon.panchayatai"), btn:"डाउनलोड करें"},
+  {title:"FoodGaon — अपने कस्बे का खाना घर पर", text:"तहसील और ब्लॉक कस्बों के भरोसेमंद रेस्टोरेंट, वही दाम जो दुकान पर।", url:PLAY("in.techgaon.foodgaon"), btn:"ऑर्डर करें"}
+];
+function shrinkImage(file){ return new Promise((res, rej) => { const r = new FileReader(); r.onerror = rej; r.onload = () => { const im = new Image(); im.onerror = rej; im.onload = () => {
+  const k = Math.min(1, 480 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width*k); c.height = Math.round(im.height*k);
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0,0,c.width,c.height); x.drawImage(im,0,0,c.width,c.height); res(c.toDataURL("image/jpeg", .82)); }; im.src = r.result; }; r.readAsDataURL(file); }); }
+function renderAds(){
+  const cfg = Store.cfg || {}, ads = Array.isArray(cfg.promos) ? JSON.parse(JSON.stringify(cfg.promos)) : [];
+  const every = parseInt(cfg.promoEvery, 10) || 6;
+  const warn = Store.live && !Store.isAdminEmail() ? `<p class="note">⚠️ सबके लिए सेव करने के लिए एडमिन Google खाते से साइन इन करें।</p>` : "";
+  $("#admBody").innerHTML = `${warn}<h3>📢 अपने ऐप का विज्ञापन</h3>
+  <p class="muted sm">यहाँ जोड़ा गया विज्ञापन फ़ीड में हर कुछ ख़बरों के बाद एक पूरे कार्ड की तरह दिखेगा। बटन दबाने पर लिंक (जैसे Play Store) खुलेगा। सिर्फ़ अपने ऐप/सेवा का विज्ञापन लगाएँ।</p>
+  <label class="lbl">कितनी ख़बरों के बाद विज्ञापन दिखे</label>
+  <select class="inp" id="adEvery">${[4,5,6,8,10,12,15,20].map(n=>`<option value="${n}" ${n===every?"selected":""}>हर ${n} ख़बरों के बाद</option>`).join("")}</select>
+  <div class="lang-ed" style="border:2px dashed #f59e0b">
+    <div class="lh"><span>✨ AI से विज्ञापन बनाएँ</span></div>
+    <label class="lbl">क्या दिखाना है (एक-दो लाइन में लिखें)</label>
+    <textarea class="inp" rows="2" id="aiBrief" placeholder="जैसे: Panchayat AI ऐप — सचिव पत्र, नोटिस और GO एक क्लिक में बनाएँ"></textarea>
+    <label class="lbl">लिंक (Play Store / वेबसाइट)</label><input class="inp" id="aiUrl" placeholder="https://play.google.com/store/apps/details?id=…">
+    <label class="btn sm ghost">🖼️ ऐप का आइकन/फ़ोटो (चाहें तो)<input type="file" accept="image/*" id="aiIcon" hidden></label> <span class="muted sm" id="aiIconName"></span>
+    <button class="btn saffron wide" id="aiMake" style="margin-top:8px">✨ बैनर कार्ड बनाएँ</button>
+    <p class="muted sm" id="aiAdMsg">${AI.key() ? "AI: Gemini — शीर्षक, विवरण और बटन AI लिखेगा, फिर बैनर अपने-आप बनेगा।" : "⚠️ ⚙️ Settings में Gemini key नहीं है — आपकी लाइन से ही सादा बैनर बनेगा।"}</p>
+  </div>
+  <div id="adList">${ads.length ? "" : `<p class="muted">अभी कोई विज्ञापन नहीं है।</p>`}</div>
+  <div class="row"><button class="btn ghost" id="adNew">+ नया विज्ञापन</button>${AD_PRESETS.map((p,i)=>`<button class="btn ghost" data-preset="${i}">+ ${esc(p.title.split(" — ")[0])}</button>`).join("")}</div>
+  <button class="btn saffron wide" id="adSave" style="margin-top:12px">💾 सेव करें (सबके ऐप में दिखेगा)</button>
+  <p class="muted sm" id="adMsg"></p>`;
+  const draw = () => { $("#adList").innerHTML = ads.map((a,i)=>`<div class="lang-ed" data-ad="${i}">
+    <div class="lh"><span>विज्ञापन ${i+1}</span><span><label style="font-weight:600"><input type="checkbox" data-f="on" ${a.on!==false?"checked":""}> चालू</label> <button class="btn sm ghost" data-del="${i}">🗑</button></span></div>
+    <label class="lbl">शीर्षक</label><input class="inp" data-f="title" value="${esc(a.title||"")}">
+    <label class="lbl">छोटा विवरण</label><textarea class="inp" rows="2" data-f="text">${esc(a.text||"")}</textarea>
+    <label class="lbl">लिंक (Play Store / वेबसाइट)</label><input class="inp" data-f="url" value="${esc(a.url||"")}" placeholder="https://play.google.com/store/apps/details?id=…">
+    <label class="lbl">बटन पर लिखा</label><input class="inp" data-f="btn" value="${esc(a.btn||"डाउनलोड करें")}">
+    <label class="lbl">${a.banner ? "बैनर कार्ड" : "फ़ोटो / आइकन"}</label>${a.img?`<img src="${esc(a.img)}" alt="" style="max-width:${a.banner?240:120}px;border-radius:14px;display:block;margin:6px 0">`:""}
+    ${a.banner ? `<button class="btn sm ghost" data-redraw="${i}">🔄 बदले शब्दों से बैनर फिर बनाएँ</button>` : ""}
+    <label class="btn sm ghost">🖼️ फ़ोटो चुनें<input type="file" accept="image/*" data-img="${i}" hidden></label>
+    <input class="inp" data-f="imgurl" placeholder="या फ़ोटो का https लिंक" value="${a.img && !String(a.img).startsWith("data:") ? esc(a.img) : ""}">
+  </div>`).join("") || `<p class="muted">अभी कोई विज्ञापन नहीं है।</p>`; };
+  const pull = () => document.querySelectorAll("#adList [data-ad]").forEach(box => { const a = ads[+box.dataset.ad]; box.querySelectorAll("[data-f]").forEach(el => {
+    const f = el.dataset.f; if(f === "on") a.on = el.checked; else if(f === "imgurl"){ const v = el.value.trim(); if(v) a.img = v; } else a[f] = el.value.trim(); }); });
+  draw();
+  let aiIcon = "";
+  $("#aiIcon").onchange = async e => { const f = e.target.files[0]; if(!f) return; try{ aiIcon = await shrinkImage(f); $("#aiIconName").textContent = "✓ " + f.name; }catch(_){ App.toast("फ़ोटो नहीं खुली"); } };
+  $("#aiMake").onclick = async () => {
+    const brief = $("#aiBrief").value.trim(), url = $("#aiUrl").value.trim();
+    if(brief.length < 4) return App.toast("पहले बताइए कि विज्ञापन किस चीज़ का है");
+    if(url && !/^https:\/\//.test(url)) return App.toast("लिंक https:// से शुरू होना चाहिए");
+    const b = $("#aiMake"); b.disabled = true; $("#aiAdMsg").textContent = "⏳ AI विज्ञापन लिख रहा है…";
+    try{
+      const copy = await AI.adCopy(brief, url);
+      $("#aiAdMsg").textContent = "🎨 बैनर बन रहा है…";
+      const img = await AI.adBanner(copy, aiIcon);
+      pull(); ads.unshift({id:"p"+Date.now().toString(36), on:true, banner:true, c1:copy.c1, c2:copy.c2, emoji:copy.emoji, title:copy.title, text:copy.text, btn:copy.btn, url, img});
+      draw(); $("#aiAdMsg").textContent = "✅ बन गया — नीचे देखें, चाहें तो शब्द बदलें, फिर 💾 सेव दबाएँ।";
+    }catch(e){ $("#aiAdMsg").textContent = "❌ " + (e && e.message || e); }
+    b.disabled = false;
+  };
+  $("#adNew").onclick = () => { pull(); ads.push({id:"p"+Date.now().toString(36), on:true, title:"", text:"", url:"", btn:"डाउनलोड करें"}); draw(); };
+  document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => { pull(); ads.push(Object.assign({id:"p"+Date.now().toString(36), on:true}, AD_PRESETS[+b.dataset.preset])); draw(); });
+  $("#adList").onclick = async e => { const d = e.target.closest("[data-del]"); if(d){ pull(); ads.splice(+d.dataset.del, 1); draw(); return; }
+    const r = e.target.closest("[data-redraw]"); if(r){ pull(); const a = ads[+r.dataset.redraw]; a.img = await AI.adBanner(a, ""); draw(); } };
+  $("#adList").onchange = async e => { const inp = e.target.closest("[data-img]"); if(!inp || !inp.files[0]) return; pull();
+    try{ ads[+inp.dataset.img].img = await shrinkImage(inp.files[0]); draw(); }catch(_){ App.toast("फ़ोटो नहीं खुली"); } };
+  $("#adSave").onclick = async () => { pull();
+    const bad = ads.find(a => a.url && !/^https:\/\//.test(a.url)); if(bad) return App.toast("लिंक https:// से शुरू होना चाहिए");
+    const clean = ads.filter(a => a.title || a.img).map(a => ({id:a.id||("p"+Date.now().toString(36)), on:a.on!==false, title:a.title||"", text:a.text||"", url:a.url||"", btn:a.btn||"डाउनलोड करें", img:a.img||"", banner:!!a.banner, c1:a.c1||"", c2:a.c2||"", emoji:a.emoji||""}));
+    try{ await Store.saveCfgLive({promos: clean, promoEvery: parseInt($("#adEvery").value, 10) || 6}); $("#adMsg").textContent = "✅ सेव हो गया। " + clean.filter(a=>a.on).length + " विज्ञापन चालू हैं।"; App.refresh(true); }
+    catch(e){ $("#adMsg").textContent = "❌ सेव नहीं हुआ: " + (e && e.message || e); } };
+}
 
 /* ---------- Publish ---------- */
 function opt(list, val){ return list.map(([v,l])=>`<option value="${esc(v)}" ${v===val?"selected":""}>${esc(l)}</option>`).join(""); }
@@ -365,7 +438,8 @@ async function renderStats(){
   box.innerHTML = `<p class="muted">⏳ Loading visitors…</p>`;
   let rows;
   try{ rows = await Store.visitStats(30); }
-  catch(e){ box.innerHTML = `<p class="note">The admin account is signed in, but Firestore could not read visitor records. Confirm that the admin-only knStats rules are deployed.<br><small>${esc(e.message||"")}</small></p><button class="btn ghost wide" id="vsR">🔄 Retry</button>`; $("#vsR").onclick = renderStats; return; }
+  catch(e){ if(tab !== "stats") return; box.innerHTML = `<p class="note">The admin account is signed in, but Firestore could not read visitor records. Confirm that the admin-only knStats rules are deployed.<br><small>${esc(e.message||"")}</small></p><button class="btn ghost wide" id="vsR">🔄 Retry</button>`; $("#vsR").onclick = renderStats; return; }
+  if(tab !== "stats") return;   /* admin moved to another tab while visitors were loading */
   const tot = rows[0], days = rows.slice(1), today = days[0], yest = days[1];
   const sum = (a, k) => a.reduce((x, r) => x + r[k], 0), w7 = days.slice(0, 7), max = Math.max(1, ...days.slice(0, 14).map(r => r.v));
   const fmt = n => n.toLocaleString("en-IN"), dl = id => { const d = new Date(id.slice(1) + "T00:00:00"); return d.toLocaleDateString("en-IN", {day:"numeric", month:"short"}); };

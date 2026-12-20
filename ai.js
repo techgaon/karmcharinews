@@ -45,6 +45,47 @@ Return ONLY JSON: {"hi":{"h":"","s":""},"en":{"h":"","s":""},"aw":{"h":"","s":""
     return out;
   },
 
+  /* Own-app promo: one line from the admin → headline, short text, button, colours (JSON). */
+  async adCopy(brief, url){
+    const key = this.key();
+    const fallback = {title: brief.slice(0, 60), text: "", btn: "डाउनलोड करें", emoji: "📱", c1: "#0b2545", c2: "#7c2d12"};
+    if(!key) return Object.assign(fallback, {_offline:true});
+    const prompt = `You write a promotional card for a Hindi news app (Karmchari News) that advertises the publisher's OWN app or service.
+Admin's brief: """${brief}"""
+Link: ${url || "(none)"}
+Return ONLY JSON: {"title":"Hindi headline, max 8 words, catchy, no false claims","text":"Hindi, one or two short lines, max 22 words, plain benefits only","btn":"Hindi call-to-action, max 3 words (e.g. डाउनलोड करें, अभी देखें)","emoji":"one emoji that fits","c1":"#hex dark background colour","c2":"#hex second gradient colour"}
+Rules: no prices/discounts unless the brief says so, no words like 'सरकारी' or 'official', no exaggeration.`;
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model())}:generateContent?key=${encodeURIComponent(key)}`,
+      {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({contents:[{role:"user", parts:[{text:prompt}]}], generationConfig:{temperature:0.7, responseMimeType:"application/json"}})});
+    const j = await r.json(); if(!r.ok) throw new Error((j.error && j.error.message) || ("HTTP " + r.status));
+    const raw = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join(""), m = raw.match(/\{[\s\S]*\}/);
+    if(!m) throw new Error("AI did not return JSON");
+    const o = JSON.parse(m[0]), hex = v => /^#[0-9a-f]{6}$/i.test(v || "") ? v : null;
+    return {title: String(o.title || fallback.title).slice(0, 70), text: String(o.text || "").slice(0, 160), btn: String(o.btn || fallback.btn).slice(0, 24), emoji: String(o.emoji || "📱").slice(0, 4), c1: hex(o.c1) || fallback.c1, c2: hex(o.c2) || fallback.c2};
+  },
+
+  /* Draw a square banner card (JPEG data URL) from the promo copy — optional app icon/photo on top. */
+  async adBanner(a, iconSrc){
+    const W = 1080, H = 1080, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+    const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, a.c1 || "#0b2545"); g.addColorStop(1, a.c2 || "#7c2d12"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+    x.globalAlpha = .08; x.fillStyle = "#fff"; for(let i = 0; i < 7; i++){ x.beginPath(); x.arc(W * .82, H * .18, 120 + i * 90, 0, Math.PI * 2); x.lineWidth = 3; x.strokeStyle = "#fff"; x.stroke(); } x.globalAlpha = 1;
+    try{ await document.fonts.load("800 60px 'Noto Sans Devanagari'"); }catch(_){}
+    const F = "'Noto Sans Devanagari', 'Inter', sans-serif";
+    let top = 150;
+    if(iconSrc){ const im = await new Promise(res => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => res(null); i.src = iconSrc; });
+      if(im){ const s = 300, ix = (W - s) / 2; x.save(); x.beginPath(); x.roundRect(ix, top, s, s, 64); x.clip(); x.fillStyle = "#fff"; x.fillRect(ix, top, s, s); const k = Math.min(s / im.width, s / im.height); x.drawImage(im, ix + (s - im.width * k) / 2, top + (s - im.height * k) / 2, im.width * k, im.height * k); x.restore(); top += s + 70; } else iconSrc = null; }
+    if(!iconSrc){ x.font = "220px serif"; x.textAlign = "center"; x.textBaseline = "top"; x.fillText(a.emoji || "📱", W / 2, top); top += 300; }
+    const wrap = (txt, font, maxW) => { x.font = font; const out = []; let cur = ""; for(const w of String(txt).split(/\s+/)){ const t = cur ? cur + " " + w : w; if(x.measureText(t).width > maxW && cur){ out.push(cur); cur = w; } else cur = t; } if(cur) out.push(cur); return out; };
+    x.textAlign = "center"; x.textBaseline = "top"; x.fillStyle = "#fff";
+    for(const l of wrap(a.title || "", `800 76px ${F}`, W - 140).slice(0, 3)){ x.font = `800 76px ${F}`; x.fillText(l, W / 2, top); top += 100; }
+    top += 14; x.globalAlpha = .9;
+    for(const l of wrap(a.text || "", `500 44px ${F}`, W - 180).slice(0, 3)){ x.font = `500 44px ${F}`; x.fillText(l, W / 2, top); top += 62; }
+    x.globalAlpha = 1;
+    /* the real tap button is drawn by the app under the banner, so none is painted here */
+    x.font = `600 32px ${F}`; x.fillStyle = "rgba(255,255,255,.75)"; x.fillText("TechGaon AI Services", W / 2, H - 58);
+    return c.toDataURL("image/jpeg", .82);
+  },
+
   /* AI reference picture (Gemini image model) for stories that have no photo — no text, no real people. Returns a compressed JPEG data URL or "". */
   async refImage(headline, vibhag){
     const key = this.key(); if(!key) return "";

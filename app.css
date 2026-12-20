@@ -368,3 +368,14 @@ textarea.inp{resize:vertical;min-height:84px;line-height:1.5}
 #knLoad .lbar i{display:block;height:100%;background:linear-gradient(90deg,var(--saffron),#ff4d00);transition:width .25s}
 #knLoad.ok .lbar i{background:#16a34a}
 #knLoad .lp{font-family:var(--lat);font-weight:800;color:var(--navy);font-size:15px}
+
+/* own-app promo card (Admin → 📢 विज्ञापन) */
+.adcard{background:linear-gradient(160deg,#0b2545 0%,#13315c 55%,#7c2d12 130%);color:#fff;display:flex;flex-direction:column}
+.adcard .ad-badge{align-self:flex-start;margin:14px 14px 0;padding:3px 10px;border-radius:99px;background:rgba(255,255,255,.16);font-size:12px;font-weight:600;letter-spacing:.2px}
+.adcard .ad-in{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;padding:18px 22px 28px}
+.adcard .ad-img{width:min(78%,320px);max-height:42vh;object-fit:contain;border-radius:22px;box-shadow:0 12px 36px rgba(0,0,0,.35);background:#fff}
+.adcard .ad-noimg{display:grid;place-items:center;aspect-ratio:1;font-size:72px}
+.adcard h2{margin:0;font-size:22px;line-height:1.3;font-weight:800}
+.adcard .sum{margin:0;font-size:15.5px;line-height:1.55;opacity:.92;max-width:34ch}
+.adcard .ad-go{min-width:200px;font-size:17px;padding:13px 22px;border-radius:14px;background:#f59e0b;color:#111;border:0;font-weight:800}
+.adcard .ad-banner{width:min(92%,460px);aspect-ratio:1;object-fit:cover;border-radius:24px;box-shadow:0 14px 40px rgba(0,0,0,.4);cursor:pointer}

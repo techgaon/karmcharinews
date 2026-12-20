@@ -13,6 +13,16 @@
       const out = await P.Filesystem.writeFile({path: "kn-share.jpg", data: b64, directory: "CACHE"}); return P.Share.share({text, files: [out.uri], dialogTitle: "शेयर करें"}); }
     return P.Share.share({text: d.text || "", url: d.url, dialogTitle: "शेयर करें"}); };
 })();
+/* Native app: phone Back button closes the open preview / sheet / menu first, exits only from the plain feed */
+(function(){ try{ const C = window.Capacitor; if(!C || !C.isNativePlatform || !C.isNativePlatform() || !C.Plugins || !C.Plugins.App) return;
+  C.Plugins.App.addListener("backButton", () => {
+    const q = s => document.querySelector(s), m = q("#modal"), mm = q("#moreMenu"), dr = q("#drawer"), adm = q("#adminPanel,.admin-panel,.adm");
+    if(m && !m.hidden){ window.App && App.closeModal(); return; }
+    if(mm && !mm.hidden){ mm.hidden = true; return; }
+    if(dr && (dr.classList.contains("on") || dr.classList.contains("open") || dr.getAttribute("aria-hidden") === "false")){ const b = q("#btnClose"); if(b) b.click(); return; }
+    C.Plugins.App.minimizeApp ? C.Plugins.App.minimizeApp() : C.Plugins.App.exitApp();
+  });
+}catch(e){} })();
 const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const LANGS = ["hi","en","aw","bh"];
@@ -35,11 +45,11 @@ function updateNewsNotice(){
 function headlinePreview(latest=false, dir='back'){
   if(S.anim) return;
   const fwd = dir === 'fwd', base = fwd ? S.idx + 1 : 0;
-  const stop = Math.min(S.idx, S.list.length), items = fwd ? S.list.slice(base, base + 30) : S.list.slice(0, stop);
+  const stop = Math.min(S.idx, S.list.length), items = (fwd ? S.list.slice(base, base + 30) : S.list.slice(0, stop)).filter(n=>!n._ad);
   if(!items.length) return;
   const en = S.newsLang === 'en' && S.uiLang === 'en';
   openModal(`<div class="preview-head"><h3>${en?'News previews':'ख़बरों की झलक'}</h3><button class="btn ghost" data-close>${en?'Close':'बंद करें'}</button></div><p class="note">${en?'Swipe through the small cards. Tap a preview to read the full story.':'छोटे कार्ड स्वाइप करें। पूरी ख़बर पढ़ने के लिए उसके preview पर टैप करें।'}</p><div class="headline-previews" aria-label="News thumbnail previews">${items.map((n,i)=>{const tx=textOf(n,cardLangOf(n));return `<button class="headline-preview" data-preview="${i}" aria-label="${esc(tx.h)}"><div class="preview-picture">${mediaHTML(n)}</div><div class="preview-brand"><img src="./icon.svg" alt="">Karmchari News <span>${base+i+1}/${S.list.length}</span></div><strong>${esc(tx.h)}</strong><p>${esc(tx.s)}</p><small>${esc(srcName(n))}</small></button>`}).join('')}</div><p class="preview-count" id="previewCount" aria-live="polite"></p><button class="btn primary wide" id="openPreview">${en?'Open selected story':'चुनी हुई ख़बर खोलें'}</button><button class="btn ghost wide" id="readLatest">${fwd?(en?'↓ Continue reading':'↓ आगे पढ़ते रहें'):(en?'↑ Read latest news':'↑ सबसे नई ख़बर पढ़ें')}</button>${latest?`<button class="btn ghost wide" id="pausePreview">${en?'Pause previews':'रुककर preview देखें'}</button>`:''}`, 'news-preview');
-  const openAt = i => { clearTimeout(previewTimer); closeModal(); S.idx=base+i; if(!fwd&&i===0){pendingIds.clear();S.list.forEach(n=>knownIds.add(n.id));} renderFeed(); };
+  const openAt = i => { clearTimeout(previewTimer); closeModal(); const ix=S.list.findIndex(x=>x.id===items[i].id); S.idx=ix>=0?ix:base+i; if(!fwd&&i===0){pendingIds.clear();S.list.forEach(n=>knownIds.add(n.id));} renderFeed(); };
   const box=$('.headline-previews'), cards=[...$('#sheet').querySelectorAll('[data-preview]')];
   let selected=fwd?0:items.length-1, auto=latest;
   const select = i => { selected=i;cards.forEach((c,j)=>{c.classList.toggle('focused',j===i);c.setAttribute('aria-current',j===i?'true':'false');});$('#previewCount').textContent=`${i+1} / ${items.length}`; };
@@ -96,11 +106,34 @@ function computeList(){
   if(S.tab !== "my" && S.tab !== "bm") l = l.filter(n => matches(n, S.f));
   return l;
 }
+/* own-app promo cards (admin → 📢 विज्ञापन): inserted after every N stories */
+function activeAds(){ const c = Store.cfg || {}; return (Array.isArray(c.promos) ? c.promos : []).filter(a => a && a.on !== false && (a.title || a.img)); }
+function withAds(l){
+  const ads = activeAds(); if(!ads.length || S.tab === "bm" || l.length < 3) return l;
+  const every = Math.max(3, Math.min(30, parseInt((Store.cfg||{}).promoEvery, 10) || 6));
+  const out = []; let k = 0;
+  l.forEach((n, i) => { out.push(n); if((i + 1) % every === 0 && i < l.length - 1){ const a = ads[k++ % ads.length]; out.push(Object.assign({}, a, {_ad:true, id:"ad_" + (a.id || k) + "_" + i})); } });
+  return out;
+}
+function adHTML(a){
+  if(a.banner && a.img) return `<article class="card adcard adbanner" data-id="${esc(a.id)}">
+    <div class="ad-badge">विज्ञापन · TechGaon</div>
+    <div class="ad-in"><img class="ad-banner" src="${esc(a.img)}" alt="${esc(a.title || "")}" data-act="ad">
+      ${a.url ? `<button class="btn primary ad-go" data-act="ad">${esc(a.btn || "डाउनलोड करें")}</button>` : ""}</div></article>`;
+  const img = a.img ? `<img class="ad-img" src="${esc(a.img)}" alt="" loading="lazy">` : `<div class="ad-img ad-noimg">📱</div>`;
+  return `<article class="card adcard" data-id="${esc(a.id)}">
+    <div class="ad-badge">विज्ञापन · TechGaon</div>
+    <div class="ad-in">${img}
+      <h2>${esc(a.title || "")}</h2>
+      ${a.text ? `<p class="sum">${esc(a.text)}</p>` : ""}
+      ${a.url ? `<button class="btn primary ad-go" data-act="ad">${esc(a.btn || "डाउनलोड करें")}</button>` : ""}
+    </div></article>`;
+}
 function refresh(keepPos){
   const curId = S.list[S.idx] && S.list[S.idx].id;
-  S.list = computeList();
-  if(knownIds.size) S.list.forEach(n=>{if(!knownIds.has(n.id))pendingIds.add(n.id)});
-  if(!knownIds.size && S.list.length) knownIds=new Set(S.list.map(n=>n.id));
+  S.list = withAds(computeList());
+  if(knownIds.size) S.list.forEach(n=>{if(!n._ad && !knownIds.has(n.id))pendingIds.add(n.id)});
+  if(!knownIds.size && S.list.length) knownIds=new Set(S.list.filter(n=>!n._ad).map(n=>n.id));
   if(restoreId){const restored=S.list.findIndex(n=>n.id===restoreId);if(restored>=0){S.idx=restored;restoreId=null;}}
   const i = keepPos && curId ? S.list.findIndex(n=>n.id===curId) : -1;
   S.idx = i >= 0 ? i : Math.min(S.idx, Math.max(0, S.list.length));
@@ -270,7 +303,7 @@ function renderFeed(){
   const f = feed(); const n = S.list.length;
   if(S.idx > n) S.idx = n;
   const html = [];
-  const at = i => i < n ? cardHTML(S.list[i]) : endHTML();
+  const at = i => i < n ? (S.list[i]._ad ? adHTML(S.list[i]) : cardHTML(S.list[i])) : endHTML();
   if(S.idx > 0) html.push(at(S.idx-1).replace('class="card','class="card prev'));
   html.push(at(S.idx).replace('class="card','class="card cur'));
   if(S.idx < n) html.push(at(S.idx+1).replace('class="card','class="card next'));
@@ -278,13 +311,13 @@ function renderFeed(){
   f.querySelectorAll(".card").forEach(fitCard);
   const cur = S.list[S.idx];
   if(S.idx >= S.list.length - 6 && Store.loadMore) Store.loadMore();
-  if(cur){knownIds.add(cur.id);pendingIds.delete(cur.id);}
+  if(cur && !cur._ad){knownIds.add(cur.id);pendingIds.delete(cur.id);}
   updateNewsNotice();
-  if(cur && !restoreId) KN_LS.set('kn_reading_position',{id:cur.id,ids:[...knownIds].slice(-600)});
+  if(cur && !cur._ad && !restoreId) KN_LS.set('kn_reading_position',{id:cur.id,ids:[...knownIds].slice(-600)});
   warmShare();
   const cc = f.querySelector(".card.cur");
   if(cc && S.lastShown !== (cur ? cur.id : "end")){ cc.classList.add("enter"); S.lastShown = cur ? cur.id : "end"; }
-  if(cur) history.replaceState(null, "", "#n="+cur.id); else history.replaceState(null, "", location.pathname);
+  if(cur && !cur._ad) history.replaceState(null, "", "#n="+cur.id); else if(cur) {} else history.replaceState(null, "", location.pathname);
 }
 function fitCard(c){
   const b = c.querySelector(".body"); if(!b) return;
@@ -337,12 +370,12 @@ function bindSwipe(){
     const h = f.clientHeight, v = Math.abs(dy) / Math.max(1, performance.now()-st);
     if(axis === "x"){
       if(dx > 70) openDrawer();
-      else if(dx < -70){ const n = S.list[S.idx]; if(n) openSource(n); }
+      else if(dx < -70){ const n = S.list[S.idx]; if(n && n._ad){ if(n.url) extOpen(n.url); } else if(n) openSource(n); }
       return;
     }
     if(axis !== "y") return;
-    if(dy>100 && v>1 && S.idx>1){ renderFeed(); headlinePreview(); return; }
-    if(dy<-100 && v>1 && S.idx < S.list.length-2){ renderFeed(); headlinePreview(false,'fwd'); return; }
+    if(dy>h*.35 && v>2.4 && S.idx>1){ renderFeed(); headlinePreview(); return; }
+    if(dy<-h*.35 && v>2.4 && S.idx < S.list.length-2){ renderFeed(); headlinePreview(false,'fwd'); return; }
     const commit = Math.abs(dy) > h*.16 || v > .55;
     if(commit && dy < 0 && S.idx < S.list.length) go(1);
     else if(commit && dy > 0 && S.idx > 0) go(-1);
@@ -370,6 +403,8 @@ function onCardClick(e){
   if(act === "top"){ S.idx = 0; renderFeed(); return; }
   if(act === "openmenu"){ openDrawer(); return; }
   if(!n) return;
+  if(act === "ad"){ if(n.url) extOpen(n.url); return; }
+  if(n._ad) return;
   if(act === "bm") toggleBookmark(n);
   if(act === "wa") shareWhatsApp(n);
   if(act === "share") shareNative(n);
@@ -386,13 +421,13 @@ function srcName(n){
 }
 function storyUrl(n){ return KN_CONFIG.shareUrl + "#n=" + encodeURIComponent(n.id); }
 const SITE_URL = "https://techgaon.in/karmcharinews/";
+const PLAY_URL = "https://play.google.com/store/apps/details?id=in.techgaon.karmcharinews";
 function shareCaption(n){
-  const en = cardLangOf(n) === "en";
-  return (en ? "Every employee news in just 100 words. Read on Karmchari News 👇\n" : "कर्मचारियों की हर ख़बर सिर्फ़ 100 शब्दों में। पढ़ें Karmchari News पर 👇\n") + SITE_URL;
+  return "कर्मचारियों से जुड़ी हर खबर\nपढ़ें कर्मचारी News पर\nडाउनलोड करें ।\n" + PLAY_URL;
 }
 /* WhatsApp often drops the text that comes with an image — keep the caption on the clipboard too, so it can be pasted */
 async function copyCaption(n){ try{ await navigator.clipboard.writeText(shareCaption(n)); }catch(_){} }
-function shareText(n){ const tx = textOf(n, cardLangOf(n)); return `*${tx.h}*\n\n${tx.s}\n\n📰 Karmchari News — ${KN_CONFIG.tagline}\n${storyUrl(n)}`; }
+function shareText(n){ const tx = textOf(n, cardLangOf(n)); return `*${tx.h}*\n\n${shareCaption(n)}`; }
 /* ---- Inshorts-style share card (image) ---- */
 const SHARE_CACHE = {}, SHARE_PENDING = {};
 /* prepare the share card of the story on screen in the background, so the share button is instant */
@@ -400,7 +435,7 @@ let warmT = null;
 function warmShare(){
   clearTimeout(warmT);
   warmT = setTimeout(() => {
-    const n = S.list[S.idx]; if(!n || !navigator.canShare) return;
+    const n = S.list[S.idx]; if(!n || n._ad || !navigator.canShare) return;
     const key = n.id + "|" + cardLangOf(n); if(SHARE_CACHE[key] || SHARE_PENDING[key]) return;
     const go = () => { SHARE_PENDING[key] = makeShareImage(n).catch(() => null).finally(() => { delete SHARE_PENDING[key]; }); };
     (window.requestIdleCallback || (f => setTimeout(f, 50)))(go);

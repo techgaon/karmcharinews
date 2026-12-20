@@ -50,7 +50,7 @@ const Store = {
   /* backup list (latest.json, written by the bot) when Firestore is slow, over quota or blocked */
   async _fallback(){
     try{
-      const j = await fetch("./latest.json?t=" + Date.now(), {cache:"no-store"}).then(r => r.ok ? r.json() : null);
+      const j = await fetch((location.hostname==="localhost"?"https://techgaon.in/karmcharinews/latest.json":"./latest.json")+"?t=" + Date.now(), {cache:"no-store"}).then(r => r.ok ? r.json() : null);
       const list = (j && j.news || []).filter(n => Date.now() - Date.parse(n.ts) < 30*864e5);
       if(!list.length || this._snapDone || this._restOk) return;
       this._liveList = list; this._emitNews(list); this._markLoaded();
